@@ -1,0 +1,295 @@
+import React, { useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import { Car, Camera, ClipboardList, Gauge, Plus, Trash2, Upload, Wrench } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+
+const SERVICE_TYPES = [
+  "Oil Change",
+  "Tire Rotation",
+  "Brake Service",
+  "Inspection",
+  "Air Filter",
+  "Cabin Filter",
+  "Battery",
+  "Other",
+];
+
+const OIL_SPECS = ["0W-20 Dexos1 Gen2", "0W-20 Dexos1 Gen3"];
+const OIL_BRANDS = ["Mobil 1", "Valvoline", "Castrol", "Pennzoil", "ACDelco", "Royal Purple", "Other"];
+const FILTER_BRANDS = ["ACDelco", "FRAM", "Bosch", "Mobil 1", "K&N", "WIX", "Other"];
+
+const blankEntry = {
+  date: "",
+  mileage: "",
+  serviceType: "Oil Change",
+  oilSpec: "0W-20 Dexos1 Gen3",
+  oilBrand: "Mobil 1",
+  filterBrand: "ACDelco",
+  cost: "",
+  receiptPhoto: "",
+  odometerPhoto: "",
+  notes: "",
+};
+
+function fileToDataUrl(file, callback) {
+  const reader = new FileReader();
+  reader.onload = () => callback(reader.result);
+  reader.readAsDataURL(file);
+}
+
+export default function MalibuMaintenanceTracker() {
+  const [currentMileage, setCurrentMileage] = useState("");
+  const [intervalMiles, setIntervalMiles] = useState(5000);
+  const [entries, setEntries] = useState([]);
+  const [form, setForm] = useState(blankEntry);
+
+  const oilChanges = useMemo(
+    () => entries.filter((entry) => entry.serviceType === "Oil Change" && Number(entry.mileage)),
+    [entries]
+  );
+
+  const lastOilChange = useMemo(() => {
+    if (!oilChanges.length) return null;
+    return [...oilChanges].sort((a, b) => Number(b.mileage) - Number(a.mileage))[0];
+  }, [oilChanges]);
+
+  const nextOilDue = lastOilChange ? Number(lastOilChange.mileage) + Number(intervalMiles || 5000) : null;
+  const milesLeft = nextOilDue && currentMileage ? nextOilDue - Number(currentMileage) : null;
+  const totalCost = entries.reduce((sum, entry) => sum + Number(entry.cost || 0), 0);
+
+  const statusText = useMemo(() => {
+    if (!lastOilChange) return "No oil change logged yet";
+    if (milesLeft === null) return "Enter current mileage";
+    if (milesLeft <= 0) return "Oil change due now";
+    if (milesLeft <= 500) return "Oil change coming up soon";
+    return "Oil change is on track";
+  }, [lastOilChange, milesLeft]);
+
+  function updateForm(field, value) {
+    setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  function addEntry() {
+    if (!form.date || !form.mileage) return;
+    setEntries((prev) => [
+      {
+        ...form,
+        id: crypto.randomUUID(),
+      },
+      ...prev,
+    ]);
+    setForm(blankEntry);
+  }
+
+  function deleteEntry(id) {
+    setEntries((prev) => prev.filter((entry) => entry.id !== id));
+  }
+
+  function exportJson() {
+    const payload = JSON.stringify({ currentMileage, intervalMiles, entries }, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "malibu-maintenance-backup.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100 p-4 text-slate-900 md:p-8">
+      <div className="mx-auto max-w-7xl space-y-6">
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-3xl bg-slate-950 p-6 text-white shadow-xl"
+        >
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="flex items-center gap-3">
+                <Car className="h-8 w-8" />
+                <h1 className="text-2xl font-bold md:text-4xl">Malibu Maintenance Tracker</h1>
+              </div>
+              <p className="mt-2 text-slate-300">2020 Chevy Malibu 1.5L Turbo • Oil warranty log • Photo proof tracker</p>
+            </div>
+            <Button onClick={exportJson} className="rounded-2xl bg-white text-slate-950 hover:bg-slate-200">
+              Export Backup
+            </Button>
+          </div>
+        </motion.div>
+
+        <div className="grid gap-4 md:grid-cols-4">
+          <StatCard icon={<Gauge />} title="Last Oil Change" value={lastOilChange ? `${Number(lastOilChange.mileage).toLocaleString()} mi` : "None"} sub={lastOilChange?.date || "Add your first oil change"} />
+          <StatCard icon={<ClipboardList />} title="Next Oil Due" value={nextOilDue ? `${nextOilDue.toLocaleString()} mi` : "—"} sub="Based on your interval" />
+          <StatCard icon={<Wrench />} title="Miles Left" value={milesLeft !== null ? `${milesLeft.toLocaleString()} mi` : "—"} sub={statusText} alert={milesLeft !== null && milesLeft <= 500} />
+          <StatCard icon={<Camera />} title="Total Cost" value={`$${totalCost.toFixed(2)}`} sub={`${entries.length} records saved`} />
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card className="rounded-3xl shadow-lg lg:col-span-1">
+            <CardContent className="space-y-4 p-6">
+              <h2 className="text-xl font-bold">Dashboard Settings</h2>
+              <Field label="Current Mileage">
+                <input className="input" type="number" value={currentMileage} onChange={(e) => setCurrentMileage(e.target.value)} placeholder="Example: 84250" />
+              </Field>
+              <Field label="Oil Interval Miles">
+                <input className="input" type="number" value={intervalMiles} onChange={(e) => setIntervalMiles(e.target.value)} />
+              </Field>
+              <div className="rounded-2xl bg-blue-50 p-4 text-sm text-blue-950">
+                Warranty-safe habit: log date, mileage, 0W-20 Dexos1 oil, filter brand, receipt photo, and odometer photo.
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="rounded-3xl shadow-lg lg:col-span-2">
+            <CardContent className="space-y-4 p-6">
+              <h2 className="flex items-center gap-2 text-xl font-bold"><Plus className="h-5 w-5" /> Add Maintenance Record</h2>
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field label="Date"><input className="input" type="date" value={form.date} onChange={(e) => updateForm("date", e.target.value)} /></Field>
+                <Field label="Mileage"><input className="input" type="number" value={form.mileage} onChange={(e) => updateForm("mileage", e.target.value)} placeholder="Mileage at service" /></Field>
+                <Field label="Service Type"><Select value={form.serviceType} onChange={(v) => updateForm("serviceType", v)} options={SERVICE_TYPES} /></Field>
+                <Field label="Oil Type/Spec"><Select value={form.oilSpec} onChange={(v) => updateForm("oilSpec", v)} options={OIL_SPECS} /></Field>
+                <Field label="Oil Brand"><Select value={form.oilBrand} onChange={(v) => updateForm("oilBrand", v)} options={OIL_BRANDS} /></Field>
+                <Field label="Filter Brand"><Select value={form.filterBrand} onChange={(v) => updateForm("filterBrand", v)} options={FILTER_BRANDS} /></Field>
+                <Field label="Cost"><input className="input" type="number" value={form.cost} onChange={(e) => updateForm("cost", e.target.value)} placeholder="Optional" /></Field>
+                <Field label="Notes"><input className="input" value={form.notes} onChange={(e) => updateForm("notes", e.target.value)} placeholder="Example: DIY oil change" /></Field>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <PhotoUpload label="Receipt Photo" value={form.receiptPhoto} onChange={(value) => updateForm("receiptPhoto", value)} />
+                <PhotoUpload label="Odometer Photo" value={form.odometerPhoto} onChange={(value) => updateForm("odometerPhoto", value)} />
+              </div>
+
+              <Button onClick={addEntry} className="w-full rounded-2xl bg-slate-950 py-6 text-lg hover:bg-slate-800">
+                Save Record
+              </Button>
+              {(!form.date || !form.mileage) && <p className="text-center text-sm text-slate-500">Date and mileage are required.</p>}
+            </CardContent>
+          </Card>
+        </div>
+
+        <Card className="rounded-3xl shadow-lg">
+          <CardContent className="p-6">
+            <h2 className="mb-4 text-xl font-bold">Maintenance Records</h2>
+            {entries.length === 0 ? (
+              <div className="rounded-2xl bg-slate-50 p-8 text-center text-slate-500">No records yet. Add your first oil change above.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[900px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b text-slate-500">
+                      <th className="p-3">Date</th>
+                      <th className="p-3">Mileage</th>
+                      <th className="p-3">Service</th>
+                      <th className="p-3">Oil</th>
+                      <th className="p-3">Filter</th>
+                      <th className="p-3">Cost</th>
+                      <th className="p-3">Photos</th>
+                      <th className="p-3">Notes</th>
+                      <th className="p-3"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {entries.map((entry) => (
+                      <tr key={entry.id} className="border-b align-top hover:bg-slate-50">
+                        <td className="p-3">{entry.date}</td>
+                        <td className="p-3 font-semibold">{Number(entry.mileage).toLocaleString()}</td>
+                        <td className="p-3">{entry.serviceType}</td>
+                        <td className="p-3">{entry.oilBrand} • {entry.oilSpec}</td>
+                        <td className="p-3">{entry.filterBrand}</td>
+                        <td className="p-3">{entry.cost ? `$${Number(entry.cost).toFixed(2)}` : "—"}</td>
+                        <td className="p-3">
+                          <div className="flex gap-2">
+                            {entry.receiptPhoto && <img src={entry.receiptPhoto} alt="Receipt" className="h-14 w-14 rounded-xl object-cover" />}
+                            {entry.odometerPhoto && <img src={entry.odometerPhoto} alt="Odometer" className="h-14 w-14 rounded-xl object-cover" />}
+                          </div>
+                        </td>
+                        <td className="p-3 max-w-xs">{entry.notes || "—"}</td>
+                        <td className="p-3">
+                          <Button variant="ghost" onClick={() => deleteEntry(entry.id)} className="rounded-xl text-red-600 hover:text-red-700">
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <style>{`
+        .input {
+          width: 100%;
+          border-radius: 1rem;
+          border: 1px solid rgb(203 213 225);
+          background: white;
+          padding: 0.75rem 1rem;
+          outline: none;
+        }
+        .input:focus {
+          border-color: rgb(15 23 42);
+          box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.12);
+        }
+      `}</style>
+    </div>
+  );
+}
+
+function StatCard({ icon, title, value, sub, alert }) {
+  return (
+    <Card className={`rounded-3xl shadow-lg ${alert ? "bg-orange-50" : "bg-white"}`}>
+      <CardContent className="p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <div className="rounded-2xl bg-slate-100 p-3">{icon}</div>
+          {alert && <span className="rounded-full bg-orange-200 px-3 py-1 text-xs font-bold text-orange-900">Check Soon</span>}
+        </div>
+        <p className="text-sm font-medium text-slate-500">{title}</p>
+        <p className="mt-1 text-2xl font-bold">{value}</p>
+        <p className="mt-1 text-sm text-slate-500">{sub}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Field({ label, children }) {
+  return (
+    <label className="space-y-2">
+      <span className="text-sm font-semibold text-slate-700">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Select({ value, onChange, options }) {
+  return (
+    <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map((option) => (
+        <option key={option} value={option}>{option}</option>
+      ))}
+    </select>
+  );
+}
+
+function PhotoUpload({ label, value, onChange }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-4">
+      <div className="mb-3 flex items-center gap-2 font-semibold text-slate-700">
+        <Upload className="h-4 w-4" /> {label}
+      </div>
+      <input
+        type="file"
+        accept="image/*"
+        className="block w-full text-sm"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) fileToDataUrl(file, onChange);
+        }}
+      />
+      {value && <img src={value} alt={label} className="mt-4 h-32 w-full rounded-2xl object-cover" />}
+    </div>
+  );
+}
